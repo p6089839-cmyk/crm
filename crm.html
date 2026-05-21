@@ -420,3 +420,720 @@
         ...stageNames,
         failed: 'Отказ'
     };
+        // ========== ЗВЁЗДЫ ==========
+    function generateStars() {
+        const starsContainer = document.getElementById('stars');
+        if (!starsContainer) return;
+        for (let i = 0; i < 150; i++) {
+            const star = document.createElement('div');
+            star.className = 'star';
+            star.style.left = Math.random() * 100 + '%';
+            star.style.top = Math.random() * 100 + '%';
+            star.style.width = Math.random() * 3 + 1 + 'px';
+            star.style.animationDelay = Math.random() * 5 + 's';
+            star.style.animationDuration = Math.random() * 3 + 2 + 's';
+            starsContainer.appendChild(star);
+        }
+    }
+
+    // ========== ДАННЫЕ (LOCALSTORAGE) ==========
+    function loadUsers() {
+        const stored = localStorage.getItem('crm_users');
+        if (stored) {
+            usersList = JSON.parse(stored);
+        } else {
+            usersList = [
+                { id: 1, name: 'Алексей', email: 'admin@crm.ru', password: 'admin123', role: 'admin' }
+            ];
+            saveUsers();
+        }
+    }
+
+    function saveUsers() {
+        localStorage.setItem('crm_users', JSON.stringify(usersList));
+    }
+
+    function loadDeals() {
+        const stored = localStorage.getItem('crm_deals');
+        if (stored) {
+            deals = JSON.parse(stored);
+        } else {
+            deals = [];
+            saveDeals();
+        }
+        currentFilteredDeals = [...deals];
+    }
+
+    function saveDeals() {
+        localStorage.setItem('crm_deals', JSON.stringify(deals));
+    }
+
+    // ========== ИМПОРТ CSV ==========
+    function importCSV(file) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const text = e.target.result;
+            const lines = text.split(/\r\n|\n/);
+            if (lines.length < 2) {
+                alert('Файл пуст или повреждён');
+                return;
+            }
+            const headers = lines[0].split(',');
+            const newDeals = [];
+            for (let i = 1; i < lines.length; i++) {
+                if (!lines[i].trim()) continue;
+                const values = lines[i].split(',');
+                if (values.length < 3) continue;
+                
+                let name = values[0] || `Клиент ${i}`;
+                let phone = values[1] || '+7 999 000-00-00';
+                let email = values[2] || `client${i}@mail.com`;
+                let city = values[3] || 'Москва';
+                let price = parseInt(values[4]) || 0;
+                let statusRaw = (values[5] || 'new').toLowerCase();
+                let status = statuses.includes(statusRaw) ? statusRaw : 'new';
+                let createdAt = values[6] || new Date().toISOString().split('T')[0];
+                
+                newDeals.push({
+                    id: Date.now() + i,
+                    name: name,
+                    phone: phone,
+                    email: email,
+                    city: city,
+                    status: status,
+                    statusName: statusNames[status],
+                    price: price,
+                    responsible: currentUser.name,
+                    createdAt: createdAt,
+                    comments: [],
+                    tasks: []
+                });
+            }
+            if (newDeals.length > 0) {
+                deals.push(...newDeals);
+                saveDeals();
+                currentFilteredDeals = [...deals];
+                alert(`Импортировано ${newDeals.length} сделок!`);
+                if (currentView === 'deals') renderDealsPage();
+                else if (currentView === 'dashboard') renderDashboard();
+            } else {
+                alert('Не удалось распознать данные. Проверьте формат CSV.');
+            }
+        };
+        reader.readAsText(file);
+    }
+
+    // ========== ДОБАВЛЕНИЕ СДЕЛКИ ==========
+    function showAddDealModal() {
+        const modal = document.createElement('div');
+        modal.className = 'modal open';
+        modal.innerHTML = `
+            <div class="modal-content">
+                <h2 style="margin-bottom:20px;">➕ Новая сделка</h2>
+                <div class="form-group"><label>Клиент</label><input type="text" id="newDealName" placeholder="Иванов Александр"></div>
+                <div class="form-group"><label>Телефон</label><input type="text" id="newDealPhone" placeholder="+7 999 123-45-67"></div>
+                <div class="form-group"><label>Email</label><input type="email" id="newDealEmail" placeholder="client@example.com"></div>
+                <div class="form-group"><label>Город</label><input type="text" id="newDealCity" placeholder="Москва"></div>
+                <div class="form-group"><label>Сумма</label><input type="number" id="newDealPrice" placeholder="500000"></div>
+                <div class="form-group"><label>Статус</label><select id="newDealStatus">${statuses.map(s => `<option value="${s}">${statusNames[s]}</option>`).join('')}</select></div>
+                <div style="display:flex; gap:12px; justify-content:flex-end;">
+                    <button class="btn-outline" onclick="this.closest('.modal').remove()">Отмена</button>
+                    <button class="btn-primary" onclick="addDealFromModal()">Создать</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    }
+
+    function addDealFromModal() {
+        const name = document.getElementById('newDealName')?.value;
+        if (!name) { alert('Введите имя клиента'); return; }
+        const phone = document.getElementById('newDealPhone')?.value || '+7 999 000-00-00';
+        const email = document.getElementById('newDealEmail')?.value || 'client@mail.com';
+        const city = document.getElementById('newDealCity')?.value || 'Москва';
+        const price = parseInt(document.getElementById('newDealPrice')?.value) || 0;
+        const status = document.getElementById('newDealStatus')?.value || 'new';
+        
+        const newDeal = {
+            id: Date.now(),
+            name: name,
+            phone: phone,
+            email: email,
+            city: city,
+            status: status,
+            statusName: statusNames[status],
+            price: price,
+            responsible: currentUser.name,
+            createdAt: new Date().toISOString().split('T')[0],
+            comments: [],
+            tasks: []
+        };
+        deals.unshift(newDeal);
+        saveDeals();
+        currentFilteredDeals = [...deals];
+        document.querySelector('.modal.open')?.remove();
+        if (currentView === 'deals') renderDealsPage();
+        else if (currentView === 'dashboard') renderDashboard();
+        alert('Сделка добавлена!');
+    }
+
+    // ========== ТАЙМЕР ЗВОНКА ==========
+    function startCallTimer() {
+        if (callTimerInterval) clearInterval(callTimerInterval);
+        callSeconds = 0;
+        callTimerInterval = setInterval(() => {
+            callSeconds++;
+            const mins = Math.floor(callSeconds / 60);
+            const secs = callSeconds % 60;
+            const display = document.getElementById('timerDisplay');
+            if (display) display.innerText = `${mins.toString().padStart(2,'0')}:${secs.toString().padStart(2,'0')}`;
+        }, 1000);
+    }
+    function resetCallTimer() {
+        if (callTimerInterval) clearInterval(callTimerInterval);
+        callSeconds = 0;
+        const display = document.getElementById('timerDisplay');
+        if (display) display.innerText = '00:00';
+    }
+
+    // ========== АВТОРИЗАЦИЯ ==========
+    function renderAuth() {
+        const main = document.getElementById('mainContent');
+        main.innerHTML = `
+            <div style="display:flex; justify-content:center; align-items:center; min-height:80vh;">
+                <div class="glass-card" style="max-width:450px; width:100%; padding:40px; text-align:center;">
+                    <h2 style="margin-bottom:10px;">🚀 Вход в CRM</h2>
+                    <p style="color:#aaa; margin-bottom:30px;">Твой Поток — Космическая платформа для продаж</p>
+                    <div style="margin-bottom:20px;">
+                        <input type="email" id="loginEmail" placeholder="Email" style="width:100%; padding:14px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); border-radius:16px; color:white; margin-bottom:12px;">
+                        <input type="password" id="loginPassword" placeholder="Пароль" style="width:100%; padding:14px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); border-radius:16px; color:white;">
+                    </div>
+                    <button class="btn-primary" onclick="doLogin()" style="width:100%;">Войти</button>
+                </div>
+            </div>
+        `;
+    }
+
+    function doLogin() {
+        const email = document.getElementById('loginEmail').value;
+        const password = document.getElementById('loginPassword').value;
+        const user = usersList.find(u => u.email === email && u.password === password);
+        if (user) {
+            currentUser = user;
+            sessionStorage.setItem('crm_user', JSON.stringify(user));
+            initApp();
+        } else {
+            alert('Неверный email или пароль');
+        }
+    }
+
+    function logout() {
+        if (callTimerInterval) clearInterval(callTimerInterval);
+        currentUser = null;
+        sessionStorage.removeItem('crm_user');
+        renderAuth();
+    }
+
+    function toggleMobileMenu() {
+        document.getElementById('sidebar').classList.toggle('open');
+    }
+
+    // ========== ПРОФИЛЬ ПОЛЬЗОВАТЕЛЯ ==========
+    function showProfileModal() {
+        const modal = document.createElement('div');
+        modal.className = 'modal open';
+        modal.innerHTML = `
+            <div class="modal-content">
+                <h2 style="margin-bottom:20px;">👤 Мой профиль</h2>
+                <div class="form-group"><label>Имя</label><input type="text" id="profileName" value="${currentUser.name}"></div>
+                <div class="form-group"><label>Email</label><input type="email" id="profileEmail" value="${currentUser.email}"></div>
+                <div class="form-group"><label>Новый пароль</label><input type="password" id="profilePassword" placeholder="Оставьте пустым, чтобы не менять"></div>
+                <div style="display:flex; gap:12px; justify-content:flex-end;">
+                    <button class="btn-outline" onclick="this.closest('.modal').remove()">Отмена</button>
+                    <button class="btn-primary" onclick="saveProfile()">Сохранить</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    }
+
+    function saveProfile() {
+        const newName = document.getElementById('profileName').value;
+        const newEmail = document.getElementById('profileEmail').value;
+        const newPassword = document.getElementById('profilePassword').value;
+        if (!newName || !newEmail) { alert('Имя и email обязательны'); return; }
+        const idx = usersList.findIndex(u => u.id === currentUser.id);
+        if (idx !== -1) {
+            usersList[idx].name = newName;
+            usersList[idx].email = newEmail;
+            if (newPassword) usersList[idx].password = newPassword;
+            saveUsers();
+            currentUser = usersList[idx];
+            sessionStorage.setItem('crm_user', JSON.stringify(currentUser));
+            alert('Профиль обновлён');
+            document.querySelector('.modal.open')?.remove();
+            if (currentView === 'dashboard') renderDashboard();
+            else if (currentView === 'deals') renderDealsPage();
+            renderMenu();
+        }
+    }
+
+    // ========== УПРАВЛЕНИЕ СОТРУДНИКАМИ ==========
+    function renderEmployeesPage() {
+        if (currentUser.role !== 'admin') {
+            document.getElementById('mainContent').innerHTML = `<div class="glass-card" style="padding:24px;"><h3>Доступ запрещён</h3><p>Только администратор может управлять сотрудниками.</p></div>`;
+            return;
+        }
+        const main = document.getElementById('mainContent');
+        main.innerHTML = `
+            <div class="glass-card" style="padding:24px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px;">
+                    <h3>👥 Сотрудники</h3>
+                    <button class="btn-primary" onclick="showAddEmployeeModal()">➕ Добавить сотрудника</button>
+                </div>
+                <div style="overflow-x:auto;">
+                    <table class="deals-table">
+                        <thead><tr><th>Имя</th><th>Email</th><th>Роль</th><th>Действия</th></tr></thead>
+                        <tbody id="employeesTableBody"></tbody>
+                    建立在
+                </div>
+            </div>
+        `;
+        renderEmployeesTable();
+    }
+
+    function renderEmployeesTable() {
+        const tbody = document.getElementById('employeesTableBody');
+        if (!tbody) return;
+        tbody.innerHTML = usersList.map(user => `
+            <tr>
+                <td><strong>${user.name}</strong></td>
+                <td>${user.email}</td>
+                <td><span class="status ${user.role === 'admin' ? 'status-success' : 'status-negotiation'}">${user.role === 'admin' ? 'Админ' : 'Менеджер'}</span></td>
+                <td>
+                    <button class="btn-outline" style="padding:4px 12px; margin-right:8px;" onclick="editEmployee(${user.id})">✏️</button>
+                    ${user.id !== currentUser.id ? `<button class="btn-danger" style="padding:4px 12px;" onclick="deleteEmployee(${user.id})">🗑️</button>` : ''}
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    function showAddEmployeeModal() {
+        const modal = document.createElement('div');
+        modal.className = 'modal open';
+        modal.innerHTML = `
+            <div class="modal-content">
+                <h2 style="margin-bottom:20px;">➕ Новый сотрудник</h2>
+                <div class="form-group"><label>Имя</label><input type="text" id="empName" placeholder="Иван Иванов"></div>
+                <div class="form-group"><label>Email</label><input type="email" id="empEmail" placeholder="ivan@crm.ru"></div>
+                <div class="form-group"><label>Пароль</label><input type="password" id="empPassword" placeholder="пароль"></div>
+                <div class="form-group"><label>Роль</label><select id="empRole"><option value="manager">Менеджер</option><option value="admin">Администратор</option></select></div>
+                <div style="display:flex; gap:12px; justify-content:flex-end;">
+                    <button class="btn-outline" onclick="this.closest('.modal').remove()">Отмена</button>
+                    <button class="btn-primary" onclick="addEmployee()">Добавить</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    }
+
+    function addEmployee() {
+        const name = document.getElementById('empName')?.value;
+        const email = document.getElementById('empEmail')?.value;
+        const password = document.getElementById('empPassword')?.value;
+        const role = document.getElementById('empRole')?.value;
+        if (!name || !email || !password) { alert('Заполните все поля'); return; }
+        if (usersList.find(u => u.email === email)) { alert('Сотрудник с таким email уже существует'); return; }
+        usersList.push({
+            id: Date.now(),
+            name: name,
+            email: email,
+            password: password,
+            role: role
+        });
+        saveUsers();
+        document.querySelector('.modal.open')?.remove();
+        renderEmployeesPage();
+        alert('Сотрудник добавлен');
+    }
+
+    function editEmployee(userId) {
+        const user = usersList.find(u => u.id === userId);
+        if (!user) return;
+        const modal = document.createElement('div');
+        modal.className = 'modal open';
+        modal.innerHTML = `
+            <div class="modal-content">
+                <h2 style="margin-bottom:20px;">✏️ Редактировать сотрудника</h2>
+                <div class="form-group"><label>Имя</label><input type="text" id="editEmpName" value="${user.name}"></div>
+                <div class="form-group"><label>Email</label><input type="email" id="editEmpEmail" value="${user.email}"></div>
+                <div class="form-group"><label>Новый пароль</label><input type="password" id="editEmpPassword" placeholder="Оставьте пустым"></div>
+                <div class="form-group"><label>Роль</label><select id="editEmpRole"><option value="manager" ${user.role === 'manager' ? 'selected' : ''}>Менеджер</option><option value="admin" ${user.role === 'admin' ? 'selected' : ''}>Администратор</option></select></div>
+                <div style="display:flex; gap:12px; justify-content:flex-end;">
+                    <button class="btn-outline" onclick="this.closest('.modal').remove()">Отмена</button>
+                    <button class="btn-primary" onclick="updateEmployee(${userId})">Сохранить</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    }
+
+    function updateEmployee(userId) {
+        const idx = usersList.findIndex(u => u.id === userId);
+        if (idx === -1) return;
+        const newName = document.getElementById('editEmpName')?.value;
+        const newEmail = document.getElementById('editEmpEmail')?.value;
+        const newPassword = document.getElementById('editEmpPassword')?.value;
+        const newRole = document.getElementById('editEmpRole')?.value;
+        if (!newName || !newEmail) { alert('Имя и email обязательны'); return; }
+        usersList[idx].name = newName;
+        usersList[idx].email = newEmail;
+        if (newPassword) usersList[idx].password = newPassword;
+        usersList[idx].role = newRole;
+        saveUsers();
+        document.querySelector('.modal.open')?.remove();
+        renderEmployeesPage();
+        if (currentUser.id === userId) {
+            currentUser = usersList[idx];
+            sessionStorage.setItem('crm_user', JSON.stringify(currentUser));
+            if (currentView === 'dashboard') renderDashboard();
+        }
+        alert('Сотрудник обновлён');
+    }
+
+    function deleteEmployee(userId) {
+        if (userId === currentUser.id) { alert('Нельзя удалить самого себя'); return; }
+        if (confirm('Удалить сотрудника?')) {
+            usersList = usersList.filter(u => u.id !== userId);
+            saveUsers();
+            renderEmployeesPage();
+            alert('Сотрудник удалён');
+        }
+    }
+
+    // ========== ОСНОВНЫЕ СТРАНИЦЫ ==========
+    function renderMenu() {
+        const menuContainer = document.getElementById('menuContainer');
+        if (!menuContainer) return;
+        const isAdmin = currentUser?.role === 'admin';
+        menuContainer.innerHTML = `
+            <div class="menu-item ${currentView === 'dashboard' ? 'active' : ''}" onclick="setView('dashboard')">
+                <span>📊</span> <span>Главная</span>
+            </div>
+            <div class="menu-item ${currentView === 'deals' ? 'active' : ''}" onclick="setView('deals')">
+                <span>📋</span> <span>Сделки</span>
+            </div>
+            <div class="menu-item ${currentView === 'profile' ? 'active' : ''}" onclick="showProfileModal()">
+                <span>👤</span> <span>Мой профиль</span>
+            </div>
+            ${isAdmin ? `<div class="menu-item ${currentView === 'employees' ? 'active' : ''}" onclick="setView('employees')">
+                <span>👥</span> <span>Сотрудники</span>
+            </div>` : ''}
+            <div style="position: absolute; bottom: 20px; width: calc(100% - 24px);">
+                <div class="menu-item" onclick="logout()">
+                    <span>🚪</span> <span>Выйти</span>
+                </div>
+            </div>
+        `;
+    }
+
+    function setView(view) {
+        currentView = view;
+        currentPage = 1;
+        if (view === 'deals') {
+            currentFilteredDeals = currentUser.role === 'admin' ? deals : deals.filter(d => d.responsible === currentUser.name);
+        }
+        if (view === 'employees' && currentUser.role !== 'admin') {
+            alert('Доступ запрещён');
+            currentView = 'dashboard';
+        }
+        renderApp();
+        if (window.innerWidth <= 768) document.getElementById('sidebar')?.classList.remove('open');
+    }
+
+    function renderApp() {
+        if (!currentUser) { renderAuth(); return; }
+        renderMenu();
+        if (currentView === 'dashboard') renderDashboard();
+        else if (currentView === 'deals') renderDealsPage();
+        else if (currentView === 'employees') renderEmployeesPage();
+    }
+
+    // ========== СТРАНИЦА СДЕЛОК ==========
+    function renderDealsTable() {
+        const start = (currentPage - 1) * itemsPerPage;
+        const end = start + itemsPerPage;
+        const pageDeals = currentFilteredDeals.slice(start, end);
+        if (pageDeals.length === 0) return '<tr><td colspan="6" style="text-align:center;">Нет сделок</td><tr>';
+        return pageDeals.map(deal => `
+            <tr onclick="openDealCard(${deal.id})">
+                <td><strong>${deal.name}</strong><br><span style="font-size:12px;color:#aaa;">${deal.email}</span></td>
+                <td><a href="tel:${deal.phone}" class="phone-link" onclick="event.stopPropagation()">${deal.phone}</a></td>
+                <td>${deal.city}</td>
+                <td><strong>${deal.price.toLocaleString()} ₽</strong></td>
+                <td><span class="status status-${deal.status}">${deal.statusName}</span></td>
+                <td>${deal.responsible}</td>
+            </tr>
+        `).join('');
+    }
+
+    function renderPagination() {
+        const totalPages = Math.ceil(currentFilteredDeals.length / itemsPerPage);
+        const paginationDiv = document.getElementById('pagination');
+        if (!paginationDiv) return;
+        if (totalPages <= 1) { paginationDiv.innerHTML = ''; return; }
+        let html = '';
+        for (let i = 1; i <= Math.min(totalPages, 8); i++) {
+            html += `<button class="${i === currentPage ? 'btn-primary' : 'btn-outline'}" style="padding:6px 12px;" onclick="goToPage(${i})">${i}</button>`;
+        }
+        if (totalPages > 8) html += `<span style="color:#aaa;">...</span><button class="btn-outline" style="padding:6px 12px;" onclick="goToPage(${totalPages})">${totalPages}</button>`;
+        paginationDiv.innerHTML = html;
+    }
+
+    function goToPage(page) {
+        currentPage = page;
+        const tbody = document.getElementById('dealsTableBody');
+        if (tbody) tbody.innerHTML = renderDealsTable();
+        renderPagination();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function filterDeals() {
+        const searchTerm = document.getElementById('searchInput')?.value.toLowerCase() || '';
+        const statusFilter = document.getElementById('statusFilter')?.value || 'all';
+        let filtered = [...(currentUser.role === 'admin' ? deals : deals.filter(d => d.responsible === currentUser.name))];
+        if (searchTerm) filtered = filtered.filter(d => d.name.toLowerCase().includes(searchTerm) || d.phone.includes(searchTerm) || d.email.toLowerCase().includes(searchTerm) || d.city.toLowerCase().includes(searchTerm));
+        if (statusFilter !== 'all') filtered = filtered.filter(d => d.status === statusFilter);
+        currentFilteredDeals = filtered;
+        currentPage = 1;
+        const tbody = document.getElementById('dealsTableBody');
+        if (tbody) tbody.innerHTML = renderDealsTable();
+        renderPagination();
+    }
+
+    function openDealCard(dealId) {
+        const deal = deals.find(d => d.id === dealId);
+        if (!deal) return;
+        const currentStageIndex = stages.indexOf(deal.status);
+        const modal = document.createElement('div');
+        modal.className = 'modal open';
+        modal.innerHTML = `
+            <div class="modal-content">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
+                    <h2>${deal.name}</h2>
+                    <button onclick="this.closest('.modal').remove()" style="background:none; border:none; color:white; font-size:28px; cursor:pointer;">&times;</button>
+                </div>
+                <div class="deal-stages">
+                    ${stages.map((stage, idx) => `
+                        <div class="deal-stage">
+                            <div class="stage-circle ${idx < currentStageIndex ? 'completed' : (idx === currentStageIndex ? 'active' : '')}">
+                                ${idx < currentStageIndex ? '✓' : idx+1}
+                            </div>
+                            <div class="stage-label ${idx === currentStageIndex ? 'active' : ''}">${stageNames[stage]}</div>
+                        </div>
+                    `).join('')}
+                    <div class="stage-connector"></div>
+                </div>
+                <div class="tabs"><button class="tab active" onclick="switchTab(this, 'main', ${deal.id})">Основное</button><button class="tab" onclick="switchTab(this, 'tasks', ${deal.id})">Задачи</button><button class="tab" onclick="switchTab(this, 'history', ${deal.id})">История</button></div>
+                <div id="modalTabContent">
+                    <div><span style="color:#aaa;">Телефон:</span> <a href="tel:${deal.phone}" class="phone-link">${deal.phone}</a></div>
+                    <div><span style="color:#aaa;">Email:</span> <strong>${deal.email}</strong></div>
+                    <div><span style="color:#aaa;">Город:</span> <strong>${deal.city}</strong></div>
+                    <div><span style="color:#aaa;">Сумма:</span> <strong>${deal.price.toLocaleString()} ₽</strong></div>
+                    <div><span style="color:#aaa;">Статус:</span> <span class="status status-${deal.status}">${deal.statusName}</span></div>
+                    <div><span style="color:#aaa;">Ответственный:</span> <strong>${deal.responsible}</strong></div>
+                    <div><span style="color:#aaa;">Дата создания:</span> <strong>${deal.createdAt}</strong></div>
+                    ${currentUser.role === 'admin' ? `<div style="margin-top:20px;"><button class="btn-primary" onclick="changeDealStatus(${deal.id})">✏️ Изменить статус</button><button class="btn-danger" style="margin-left:10px;" onclick="deleteDeal(${deal.id})">🗑️ Удалить</button></div>` : ''}
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    }
+
+    function switchTab(btn, tabName, dealId) {
+        const container = btn.closest('.modal-content');
+        const tabs = container.querySelectorAll('.tab');
+        tabs.forEach(t => t.classList.remove('active'));
+        btn.classList.add('active');
+        const tabContent = container.querySelector('#modalTabContent');
+        const deal = deals.find(d => d.id === dealId);
+        if (!deal) return;
+        if (tabName === 'main') {
+            tabContent.innerHTML = `
+                <div><span style="color:#aaa;">Телефон:</span> <a href="tel:${deal.phone}" class="phone-link">${deal.phone}</a></div>
+                <div><span style="color:#aaa;">Email:</span> <strong>${deal.email}</strong></div>
+                <div><span style="color:#aaa;">Город:</span> <strong>${deal.city}</strong></div>
+                <div><span style="color:#aaa;">Сумма:</span> <strong>${deal.price.toLocaleString()} ₽</strong></div>
+                <div><span style="color:#aaa;">Статус:</span> <span class="status status-${deal.status}">${deal.statusName}</span></div>
+                <div><span style="color:#aaa;">Ответственный:</span> <strong>${deal.responsible}</strong></div>
+                <div><span style="color:#aaa;">Дата создания:</span> <strong>${deal.createdAt}</strong></div>
+                ${currentUser.role === 'admin' ? `<div style="margin-top:20px;"><button class="btn-primary" onclick="changeDealStatus(${deal.id})">✏️ Изменить статус</button><button class="btn-danger" style="margin-left:10px;" onclick="deleteDeal(${deal.id})">🗑️ Удалить</button></div>` : ''}
+            `;
+        } else {
+            tabContent.innerHTML = `<div style="text-align:center; padding:40px;">Информация появится позже</div>`;
+        }
+    }
+
+    function changeDealStatus(dealId) {
+        const newStatus = prompt('Новый статус (new/negotiation/contract/payment/success/failed):', 'success');
+        if (newStatus && statuses.includes(newStatus)) {
+            const deal = deals.find(d => d.id === dealId);
+            deal.status = newStatus;
+            deal.statusName = statusNames[newStatus];
+            saveDeals();
+            alert('Статус изменён!');
+            document.querySelector('.modal.open')?.remove();
+            if (currentView === 'deals') renderDealsPage();
+            else renderDashboard();
+        } else alert('Некорректный статус');
+    }
+
+    function deleteDeal(dealId) {
+        if (confirm('Удалить сделку безвозвратно?')) {
+            deals = deals.filter(d => d.id !== dealId);
+            saveDeals();
+            currentFilteredDeals = [...deals];
+            document.querySelector('.modal.open')?.remove();
+            if (currentView === 'deals') renderDealsPage();
+            else renderDashboard();
+            alert('Сделка удалена');
+        }
+    }
+
+    function renderDealsPage() {
+        if (!currentFilteredDeals.length) {
+            currentFilteredDeals = currentUser.role === 'admin' ? deals : deals.filter(d => d.responsible === currentUser.name);
+        }
+        const main = document.getElementById('mainContent');
+        main.innerHTML = `
+            <div class="glass-card" style="padding:24px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:15px; margin-bottom:20px;">
+                    <h3>📋 Сделки</h3>
+                    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                        <input type="text" id="searchInput" placeholder="🔍 Поиск..." style="padding:10px 16px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); border-radius:40px; color:white; min-width:200px;">
+                        <select id="statusFilter" style="padding:8px 16px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); border-radius:40px; color:white;"><option value="all">Все статусы</option>${statuses.map(s => `<option value="${s}">${statusNames[s]}</option>`).join('')}</select>
+                        <button class="btn-primary" onclick="showAddDealModal()">➕ Новая сделка</button>
+                    </div>
+                </div>
+                <div style="overflow-x:auto;"><table class="deals-table"><thead><tr><th>Клиент</th><th>Телефон</th><th>Город</th><th>Сумма</th><th>Статус</th><th>Ответственный</th></tr></thead><tbody id="dealsTableBody">${renderDealsTable()}</tbody>追赶</div>
+                <div id="pagination" style="display:flex; justify-content:center; gap:8px; margin-top:20px;"></div>
+            </div>
+        `;
+        document.getElementById('searchInput')?.addEventListener('input', () => filterDeals());
+        document.getElementById('statusFilter')?.addEventListener('change', () => filterDeals());
+        renderPagination();
+    }
+
+    // ========== DASHBOARD ==========
+    function renderDashboard() {
+        const myDeals = currentUser.role === 'admin' ? deals : deals.filter(d => d.responsible === currentUser.name);
+        const totalAmount = myDeals.reduce((s,d) => s + d.price, 0);
+        const successCount = myDeals.filter(d => d.status === 'success').length;
+        const conversion = myDeals.length ? Math.round((successCount / myDeals.length) * 100) : 0;
+        const funnelStats = {
+            new: myDeals.filter(d => d.status === 'new').length,
+            negotiation: myDeals.filter(d => d.status === 'negotiation').length,
+            contract: myDeals.filter(d => d.status === 'contract').length,
+            payment: myDeals.filter(d => d.status === 'payment').length,
+            success: successCount,
+            failed: myDeals.filter(d => d.status === 'failed').length
+        };
+        const totalFunnel = myDeals.length;
+        const tasksToday = [
+            { id:1, title:'Позвонить Иванову', completed:false },
+            { id:2, title:'Отправить договор Петровой', completed:true },
+            { id:3, title:'Встреча с Сидоровым', completed:false }
+        ];
+        const tasksProgress = Math.round((tasksToday.filter(t => t.completed).length / tasksToday.length) * 100);
+        
+        const main = document.getElementById('mainContent');
+        main.innerHTML = `
+            <div>
+                <div class="glass-card" style="padding:20px 28px; margin-bottom:24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;">
+                    <div><h2 style="font-size:26px;">🌙 Добрый вечер, ${currentUser.name}!</h2><p style="color:#aaa; margin-top:5px;">Stay focused and make it happen.</p></div>
+                    <div style="text-align:right;"><div style="font-size:32px; font-weight:bold;">${new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</div><div style="color:#aaa;">${new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'})}</div><div style="color:#A855F7;">☁️ +27° Москва</div></div>
+                </div>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px,1fr)); gap:20px; margin-bottom:24px;">
+                    <div class="glass-card" style="padding:24px;"><div style="font-size:32px;">💰</div><div style="font-size:28px; font-weight:bold; background:linear-gradient(135deg,#A855F7,#c084fc); -webkit-background-clip:text; -webkit-text-fill-color:transparent;">${totalAmount.toLocaleString()} ₽</div><div style="color:#aaa;">Общая выручка</div></div>
+                    <div class="glass-card" style="padding:24px;"><div style="font-size:32px;">📊</div><div style="font-size:28px; font-weight:bold; color:#60a5fa;">${myDeals.length}</div><div style="color:#aaa;">Всего сделок</div></div>
+                    <div class="glass-card" style="padding:24px;"><div style="font-size:32px;">🎯</div><div style="font-size:28px; font-weight:bold; color:#facc15;">${conversion}%</div><div style="color:#aaa;">Конверсия</div><div class="progress-bar" style="margin-top:8px;"><div class="progress-fill" style="width:${conversion}%;"></div></div></div>
+                    <div class="glass-card" style="padding:24px;"><div style="font-size:32px;">✅</div><div style="font-size:28px; font-weight:bold; color:#34d399;">${successCount}</div><div style="color:#aaa;">Успешных сделок</div></div>
+                </div>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(350px,1fr)); gap:24px; margin-bottom:24px;">
+                    <div class="glass-card" style="padding:24px;">
+                        <h3 style="margin-bottom:20px;">📊 Воронка продаж</h3>
+                        ${Object.entries(funnelStats).map(([key, val]) => `<div style="margin-bottom:8px;"><span style="display:inline-block; width:100px;">${statusNames[key]}</span> ${val} <div class="progress-bar" style="margin-top:4px;"><div class="progress-fill" style="width:${totalFunnel ? (val / totalFunnel * 100) : 0}%;"></div></div></div>`).join('')}
+                    </div>
+                    <div class="glass-card" style="padding:24px;">
+                        <h3>⏱️ Таймер звонка</h3>
+                        <div style="text-align:center;"><div style="font-size:48px; font-family:monospace; margin:20px 0;" id="timerDisplay">00:00</div><button class="btn-primary" onclick="startCallTimer()">📞 Начать звонок</button><button class="btn-outline" onclick="resetCallTimer()">🔄 Сброс</button></div>
+                    </div>
+                    <div class="glass-card" style="padding:24px;">
+                        <h3>📅 Календарь активностей</h3>
+                        <div style="display:grid; grid-template-columns:repeat(7,1fr); gap:6px; text-align:center; margin-bottom:15px;">${['ПН','ВТ','СР','ЧТ','ПТ','СБ','ВС'].map(d => `<div style="color:#aaa;">${d}</div>`).join('')}${[12,13,14,15,16,17,18].map(d => `<div style="padding:6px; border-radius:30px; ${d===14?'background:rgba(168,85,247,0.3);':''}">${d}</div>`).join('')}</div>
+                        <div>📞 Звонков сегодня: <strong>12</strong></div>
+                        <div>👥 Встреч сегодня: <strong>3</strong></div>
+                    </div>
+                </div>
+                <div class="glass-card" style="padding:24px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; margin-bottom:20px;"><h3>✅ Мои задачи</h3><div><span>Прогресс: ${tasksProgress}%</span><div class="progress-bar" style="width:120px; margin-top:4px;"><div class="progress-fill" style="width:${tasksProgress}%;"></div></div></div></div>
+                    ${tasksToday.map(task => `<div style="display:flex; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid rgba(255,255,255,0.05);"><input type="checkbox" ${task.completed ? 'checked' : ''} style="width:20px;height:20px;"><span style="flex:1;">${task.title}</span><button class="btn-outline" style="padding:4px 12px;">📅</button></div>`).join('')}
+                </div>
+                <div style="margin-top:16px; text-align:right;">
+                    <button class="btn-primary" id="csvImportBtn">📂 Импорт сделок из CSV</button>
+                </div>
+            </div>
+        `;
+        const importBtn = document.getElementById('csvImportBtn');
+        if (importBtn) {
+            importBtn.onclick = () => {
+                const input = document.createElement('input');
+                input.type = 'file';
+                input.accept = '.csv';
+                input.onchange = (e) => { if (e.target.files.length) importCSV(e.target.files[0]); };
+                input.click();
+            };
+        }
+    }
+
+    // ========== ИНИЦИАЛИЗАЦИЯ ==========
+    function initApp() {
+        generateStars();
+        loadUsers();
+        loadDeals();
+        renderApp();
+    }
+
+    window.doLogin = doLogin;
+    window.logout = logout;
+    window.setView = setView;
+    window.startCallTimer = startCallTimer;
+    window.resetCallTimer = resetCallTimer;
+    window.openDealCard = openDealCard;
+    window.switchTab = switchTab;
+    window.changeDealStatus = changeDealStatus;
+    window.deleteDeal = deleteDeal;
+    window.goToPage = goToPage;
+    window.toggleMobileMenu = toggleMobileMenu;
+    window.showAddDealModal = showAddDealModal;
+    window.addDealFromModal = addDealFromModal;
+    window.showProfileModal = showProfileModal;
+    window.saveProfile = saveProfile;
+    window.showAddEmployeeModal = showAddEmployeeModal;
+    window.addEmployee = addEmployee;
+    window.editEmployee = editEmployee;
+    window.updateEmployee = updateEmployee;
+    window.deleteEmployee = deleteEmployee;
+    window.renderEmployeesPage = renderEmployeesPage;
+
+    const saved = sessionStorage.getItem('crm_user');
+    if (saved) {
+        currentUser = JSON.parse(saved);
+        initApp();
+    } else {
+        loadUsers();
+        renderAuth();
+    }
+</script>
+</body>
+</html>
